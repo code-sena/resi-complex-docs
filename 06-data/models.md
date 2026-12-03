@@ -371,10 +371,42 @@ CREATE TABLE maintenance_requests (
 
 ---
 
-## Service: `billing-service`
+## Servicio: 06-billing-service
 
-**Database:** `billing_db`  
-**DB Engine:** MySQL 8 — **Core Domain**: strict ACID guarantees for monthly fee generation, partial payments, and balance consistency (`FR08`–`FR10`).
+**Responsable:** `@FelixJRbyte` · **Base de datos:** `billing_db` · **Motor:** MySQL 8.0 (`ENGINE=InnoDB`, `utf8mb4_unicode_ci`)  
+**Modelo completo:** [`09-microservices/services/06-billing-service/data-model.md`](../09-microservices/services/06-billing-service/data-model.md) · **Normalización:** [`normalization.md`](../09-microservices/services/06-billing-service/normalization.md) · **Seguridad:** [`data-security.md`](../09-microservices/services/06-billing-service/data-security.md)
+
+**Tablas:** `tariff_configs`, `administration_fees`, `payments`, `outbox`, `processed_events`
+
+### Table: `tariff_configs`
+
+**Purpose:** Active and historical monthly administration tariffs differentiated by unit type (`FR09`, `BR-10`).
+
+```sql
+CREATE TABLE tariff_configs (
+  id             CHAR(36)      NOT NULL,
+  unit_type      VARCHAR(20)   NOT NULL,
+  monthly_amount DECIMAL(12,2) NOT NULL,
+  effective_from DATE          NOT NULL,
+  effective_to   DATE          NULL,
+  is_active      BOOLEAN       NOT NULL DEFAULT TRUE,
+
+  created_at     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by     CHAR(36)      NOT NULL,  -- Logical ref → iam_db.users.id (ADMINISTRATOR)
+  updated_by     CHAR(36)      NULL,      -- Logical ref → iam_db.users.id (ADMINISTRATOR)
+  deleted_at     TIMESTAMP     NULL,
+
+  PRIMARY KEY (id),
+  CONSTRAINT uq_tariff_configs_type_effective UNIQUE (unit_type, effective_from),
+  CONSTRAINT chk_tariff_configs_unit_type CHECK (unit_type IN ('RESIDENTIAL', 'COMMERCIAL')),
+  CONSTRAINT chk_tariff_configs_amount CHECK (monthly_amount > 0),
+  CONSTRAINT chk_tariff_configs_dates CHECK (effective_to IS NULL OR effective_to >= effective_from),
+
+  INDEX idx_tariff_configs_type_active (unit_type, is_active, effective_from),
+  INDEX idx_tariff_configs_deleted_at (deleted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+```
 
 ### Table: `administration_fees`
 
@@ -382,32 +414,37 @@ CREATE TABLE maintenance_requests (
 
 ```sql
 CREATE TABLE administration_fees (
-  id                        CHAR(36)      NOT NULL,
-  unit_id                   CHAR(36)      NOT NULL,     -- Logical ref → units_db.units.id
-  period                    CHAR(7)       NOT NULL,     -- Format YYYY-MM
-  unit_type_at_generation   VARCHAR(20)   NOT NULL,
-  total_amount              DECIMAL(12,2) NOT NULL,     -- Total fee due
-  paid_amount               DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-  balance                   DECIMAL(12,2) GENERATED ALWAYS AS (total_amount - paid_amount) STORED,
-  due_date                  DATE          NOT NULL,
-  status                    VARCHAR(20)   NOT NULL DEFAULT 'PENDING',
+  id                      CHAR(36)      NOT NULL,
+  unit_id                 CHAR(36)      NOT NULL,     -- Logical ref → units_db.units.id
+  tariff_config_id        CHAR(36)      NOT NULL,
+  period                  CHAR(7)       NOT NULL,     -- Format YYYY-MM
+  unit_type_at_generation VARCHAR(20)   NOT NULL,
+  total_amount            DECIMAL(12,2) NOT NULL,     -- Total fee due
+  paid_amount             DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  balance                 DECIMAL(12,2) GENERATED ALWAYS AS (total_amount - paid_amount) STORED,
+  due_date                DATE          NOT NULL,
+  status                  VARCHAR(20)   NOT NULL DEFAULT 'PENDING',
 
-  created_at                TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at                TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  deleted_at                TIMESTAMP     NULL,
+  created_at              TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at              TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by              CHAR(36)      NOT NULL,     -- Logical ref → iam_db.users.id (ADMINISTRATOR)
+  updated_by              CHAR(36)      NULL,         -- Logical ref → iam_db.users.id
+  deleted_at              TIMESTAMP     NULL,
 
   PRIMARY KEY (id),
-  CONSTRAINT uq_fee_unit_period UNIQUE (unit_id, period),
-  CONSTRAINT chk_fees_period CHECK (period REGEXP '^[0-9]{4}-(0[1-9]|1[0-2])$'),
-  CONSTRAINT chk_fees_unit_type CHECK (unit_type_at_generation IN ('RESIDENTIAL','COMMERCIAL')),
-  CONSTRAINT chk_fees_total_amount CHECK (total_amount > 0),
-  CONSTRAINT chk_fees_paid_amount CHECK (paid_amount >= 0 AND paid_amount <= total_amount),
-  CONSTRAINT chk_fees_status CHECK (status IN ('PENDING','PARTIALLY_PAID','PAID','OVERDUE')),
+  CONSTRAINT fk_administration_fees_tariff_configs FOREIGN KEY (tariff_config_id)
+    REFERENCES tariff_configs(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT uq_administration_fees_unit_period UNIQUE (unit_id, period),
+  CONSTRAINT chk_administration_fees_period CHECK (period REGEXP '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  CONSTRAINT chk_administration_fees_unit_type CHECK (unit_type_at_generation IN ('RESIDENTIAL', 'COMMERCIAL')),
+  CONSTRAINT chk_administration_fees_total_amount CHECK (total_amount > 0),
+  CONSTRAINT chk_administration_fees_paid_amount CHECK (paid_amount >= 0 AND paid_amount <= total_amount),
+  CONSTRAINT chk_administration_fees_status CHECK (status IN ('PENDING', 'PARTIALLY_PAID', 'PAID', 'OVERDUE')),
 
-  INDEX idx_fees_status (status),
-  INDEX idx_fees_unit_id (unit_id),
-  INDEX idx_fees_due_date (due_date),
-  INDEX idx_fees_deleted (deleted_at)
+  INDEX idx_administration_fees_tariff_config_id (tariff_config_id),
+  INDEX idx_administration_fees_unit_status (unit_id, status),
+  INDEX idx_administration_fees_status_due_date (status, due_date),
+  INDEX idx_administration_fees_deleted_at (deleted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ```
 
@@ -417,44 +454,45 @@ CREATE TABLE administration_fees (
 
 ```sql
 CREATE TABLE payments (
-  id              CHAR(36)      NOT NULL,
-  fee_id          CHAR(36)      NOT NULL,
-  payer_id        CHAR(36)      NOT NULL,      -- Logical ref → people_db.person.id (Owner or active Tenant)
-  amount_paid     DECIMAL(12,2) NOT NULL,
-  payment_method  VARCHAR(30)   NOT NULL DEFAULT 'BANK_TRANSFER',
-  voucher_url     VARCHAR(255)  NULL,          -- Payment receipt upload URL
-  status          VARCHAR(20)   NOT NULL DEFAULT 'APPROVED',
-  verified_by     CHAR(36)      NULL,          -- Logical ref → iam_db.users.id (ADMINISTRATOR)
-  paid_at         TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  id                    CHAR(36)      NOT NULL,
+  administration_fee_id CHAR(36)      NOT NULL,
+  payer_id              CHAR(36)      NOT NULL,      -- Logical ref → people_db.person.id (Owner or active Tenant)
+  amount_paid           DECIMAL(12,2) NOT NULL,
+  payment_method        VARCHAR(30)   NOT NULL DEFAULT 'BANK_TRANSFER',
+  voucher_url           VARCHAR(255)  NULL,          -- Payment receipt upload URL
+  status                VARCHAR(20)   NOT NULL DEFAULT 'PENDING_VERIFICATION',
+  verified_by           CHAR(36)      NULL,          -- Logical ref → iam_db.users.id (ADMINISTRATOR)
+  paid_at               TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  created_at            TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at            TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by            CHAR(36)      NOT NULL,      -- Logical ref → iam_db.users.id
+  updated_by            CHAR(36)      NULL,          -- Logical ref → iam_db.users.id
+  deleted_at            TIMESTAMP     NULL,
 
   PRIMARY KEY (id),
-  CONSTRAINT fk_payments_fee FOREIGN KEY (fee_id)
+  CONSTRAINT fk_payments_administration_fees FOREIGN KEY (administration_fee_id)
     REFERENCES administration_fees(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT chk_payments_amount CHECK (amount_paid > 0),
-  CONSTRAINT chk_payments_method CHECK (payment_method IN ('BANK_TRANSFER','CASH','ONLINE')),
-  CONSTRAINT chk_payments_status CHECK (status IN ('PENDING_VERIFICATION','APPROVED','REJECTED')),
+  CONSTRAINT chk_payments_amount_paid CHECK (amount_paid > 0),
+  CONSTRAINT chk_payments_method CHECK (payment_method IN ('BANK_TRANSFER', 'CASH', 'ONLINE')),
+  CONSTRAINT chk_payments_status CHECK (status IN ('PENDING_VERIFICATION', 'APPROVED', 'REJECTED')),
+  CONSTRAINT chk_payments_append_only CHECK (deleted_at IS NULL),
 
-  INDEX idx_payments_fee_id (fee_id),
-  INDEX idx_payments_payer_id (payer_id),
-  INDEX idx_payments_status (status)
+  INDEX idx_payments_administration_fee_id (administration_fee_id),
+  INDEX idx_payments_payer_id_paid_at (payer_id, paid_at),
+  INDEX idx_payments_status (status),
+  INDEX idx_payments_deleted_at (deleted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ```
 
-**Data dictionary:**
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `period` | `CHAR(7)` | Billing month in `YYYY-MM` format, validated via regex check |
-| `unit_type_at_generation` | `VARCHAR(20)` | Immutable snapshot of the unit type at generation time (`INV-002`) |
-| `total_amount` / `paid_amount` / `balance` | `DECIMAL(12,2)` | Monetary amounts (`Money` Value Object); `balance` is stored generated column `total_amount - paid_amount` |
-| `payments.status` | `VARCHAR(20)` | Voucher review workflow (`PENDING_VERIFICATION`, `APPROVED`, `REJECTED`) |
+**Data dictionary:** Completo en [`06-data/data-dictionary.md`](./data-dictionary.md#servicio-06-billing-service-felixjrbyte).
 
 **Modeling decisions:**
-1. `unit_type_at_generation` is copied once and never recalculated (`INV-002` in `entities-and-rules.md`) — no trigger syncs it from `units-service`.
-2. `uq_fee_unit_period` enforces idempotent monthly generation (at most one fee per unit per month).
-3. `chk_fees_paid_amount` prevents negative payments or overpayment at the database level (`INV-005`).
-4. `payments` is an **append-only financial ledger** (no `deleted_at` / no physical deletion).
-5. Includes `outbox` (to publish `FeeGenerated`, `FeePaid`) and `processed_events` (to consume `UnitRegistered`, `UnitUpdated`, `PersonRegistered` idempotently).
+1. `tariff_configs` elimina la dependencia transitiva de las tarifas mensuales y mantiene historial de vigencias (`effective_from`, `effective_to`, `is_active`).
+2. `unit_type_at_generation` y `total_amount` se congelan al generar cada cuota (`INV-002`) — ningún cambio futuro de tarifa o tipo de unidad altera facturas históricas.
+3. `uq_administration_fees_unit_period` garantiza generación mensual idempotente y `chk_administration_fees_paid_amount` impide sobrepagos a nivel de BD (`INV-005`).
+4. `payments` incluye las columnas de auditoría estándar (`R6`) con `chk_payments_append_only (deleted_at IS NULL)` para preservar el libro contable append-only sin borrado físico ni lógico.
+5. Incluye `outbox` (para publicar `FeeGenerated`, `FeePaid`) y `processed_events` (con `id CHAR(36) PK` y `uq_processed_events_event_id` para consumir `UnitRegistered`, `UnitUpdated`, `PersonRegistered` de forma idempotente).
 
 ---
 
@@ -636,10 +674,12 @@ CREATE TABLE correspondence (
 
 ---
 
-## Service: `finance-approval-service`
+## Servicio: 07-finance-service
 
-**Database:** `finance_approval_db` *(Phase-1 local repository alias: `finance_db`, configured via `DB_URL`)*  
-**DB Engine:** MySQL 8 — Quorum-based extraordinary expense workflow and immutable Board voting audit log (`FR17`–`FR18`).
+**Responsable:** `@FelixJRbyte` · **Base de datos:** `finance_approval_db` *(alias local de Fase 1: `finance_db`, configurable vía `DB_URL`)* · **Motor:** MySQL 8.0 (`ENGINE=InnoDB`, `utf8mb4_unicode_ci`)  
+**Modelo completo:** [`09-microservices/services/07-finance-service/data-model.md`](../09-microservices/services/07-finance-service/data-model.md) · **Entrega unificada G1:** [`06-billing-service/data-model.md`](../09-microservices/services/06-billing-service/data-model.md)
+
+**Tablas:** `expense_proposals`, `approvals`, `outbox`
 
 ### Table: `expense_proposals`
 
@@ -651,7 +691,6 @@ CREATE TABLE expense_proposals (
   title            VARCHAR(150)  NOT NULL,
   description      TEXT          NOT NULL,
   amount           DECIMAL(12,2) NOT NULL,
-  created_by       CHAR(36)      NOT NULL,     -- Logical ref → iam_db.users.id (ADMINISTRATOR)
   voting_deadline  DATE          NOT NULL,
   required_votes   INT           NOT NULL DEFAULT 3,
   approvals_count  INT           NOT NULL DEFAULT 0,
@@ -660,23 +699,25 @@ CREATE TABLE expense_proposals (
 
   created_at       TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at       TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by       CHAR(36)      NOT NULL,     -- Logical ref → iam_db.users.id (ADMINISTRATOR)
+  updated_by       CHAR(36)      NULL,         -- Logical ref → iam_db.users.id
   deleted_at       TIMESTAMP     NULL,
 
   PRIMARY KEY (id),
-  CONSTRAINT chk_proposals_amount CHECK (amount > 0),
-  CONSTRAINT chk_proposals_quorum CHECK (required_votes > 0),
-  CONSTRAINT chk_proposals_counts CHECK (approvals_count >= 0 AND rejections_count >= 0),
-  CONSTRAINT chk_proposals_status CHECK (status IN ('UNDER_REVIEW','APPROVED','REJECTED')),
+  CONSTRAINT chk_expense_proposals_amount CHECK (amount > 0),
+  CONSTRAINT chk_expense_proposals_quorum CHECK (required_votes > 0),
+  CONSTRAINT chk_expense_proposals_counts CHECK (approvals_count >= 0 AND rejections_count >= 0),
+  CONSTRAINT chk_expense_proposals_status CHECK (status IN ('UNDER_REVIEW', 'APPROVED', 'REJECTED')),
 
-  INDEX idx_proposals_status (status),
-  INDEX idx_proposals_deadline (voting_deadline),
-  INDEX idx_proposals_deleted (deleted_at)
+  INDEX idx_expense_proposals_status_deadline (status, voting_deadline),
+  INDEX idx_expense_proposals_created_by (created_by),
+  INDEX idx_expense_proposals_deleted_at (deleted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ```
 
 ### Table: `approvals`
 
-**Purpose:** Append-only Board member voting record — *"Do not overwrite — approvals are append-only for traceability"* (`FR18`).
+**Purpose:** Append-only Board member voting record — *"Do not overwrite — approvals are append-only for traceability"* (`FR18`, `AGGR-INV-002`).
 
 ```sql
 CREATE TABLE approvals (
@@ -686,31 +727,32 @@ CREATE TABLE approvals (
   decision            VARCHAR(10)  NOT NULL,
   comments            VARCHAR(500) NULL,        -- Optional Board rationale recorded with the vote (HU-FIN-002)
   decided_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  -- Append-only ledger by design: no updated_at, no deleted_at, and no UPDATE/DELETE DB privileges
+
+  created_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_by          CHAR(36)     NOT NULL,    -- Logical ref → iam_db.users.id (BOARD)
+  updated_by          CHAR(36)     NULL,
+  deleted_at          TIMESTAMP    NULL,
 
   PRIMARY KEY (id),
-  CONSTRAINT fk_approvals_proposal FOREIGN KEY (expense_proposal_id)
+  CONSTRAINT fk_approvals_expense_proposals FOREIGN KEY (expense_proposal_id)
     REFERENCES expense_proposals(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT uq_approvals_proposal_member UNIQUE (expense_proposal_id, decided_by),
-  CONSTRAINT chk_approvals_decision CHECK (decision IN ('APPROVED','REJECTED')),
+  CONSTRAINT chk_approvals_decision CHECK (decision IN ('APPROVED', 'REJECTED')),
+  CONSTRAINT chk_approvals_immutable CHECK (updated_by IS NULL AND deleted_at IS NULL),
 
-  INDEX idx_approvals_proposal_id (expense_proposal_id)
+  INDEX idx_approvals_expense_proposal_id (expense_proposal_id),
+  INDEX idx_approvals_decided_by (decided_by),
+  INDEX idx_approvals_deleted_at (deleted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ```
 
-**Data dictionary:**
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `voting_deadline` / `required_votes` | `DATE` / `INT` | Quorum configuration defining when voting closes and threshold for `APPROVED`/`REJECTED` |
-| `approvals_count` / `rejections_count` | `INT` | Aggregate tally updated transactionally alongside each appended `approvals` row |
-| `approvals.decision` | `VARCHAR(10)` | Immutable Board member vote (`APPROVED` or `REJECTED`) |
-| `approvals.comments` | `VARCHAR(500)` | Optional Board member rationale attached to the vote (`HU-FIN-002`) |
+**Data dictionary:** Completo en [`06-data/data-dictionary.md`](./data-dictionary.md#servicio-07-finance-service-felixjrbyte).
 
 **Modeling decisions:**
-1. `uq_approvals_proposal_member` guarantees **one vote per Board member per proposal** at the database level.
-2. `approvals` is an immutable append-only ledger; service DB user grants exclude `UPDATE` and `DELETE` on `approvals`.
-3. Includes `outbox` to publish `ExpenseProposalCreated`, `ExpenseProposalApproved`, and `ExpenseProposalRejected`.
+1. `uq_approvals_proposal_member` guarantees **one vote per Board member per proposal** at the database level (`BR-15`).
+2. `approvals` incluye las columnas de auditoría estándar (`R6`) con `chk_approvals_immutable (updated_by IS NULL AND deleted_at IS NULL)` y revocación de `UPDATE`/`DELETE` al usuario `app_finance` para preservar la inmutabilidad append-only (`AGGR-INV-002`).
+3. Includes `outbox` to publish `ExpenseProposalCreated`, `ExpenseProposalApproved`, and `ExpenseProposalRejected` (`ADR-005`).
 
 ---
 
