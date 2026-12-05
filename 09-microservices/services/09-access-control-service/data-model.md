@@ -322,3 +322,33 @@ Registra sobres, paquetes y domicilios recibidos en portería y su entrega verif
 | `idx_preauth_unit_valid_status` | `visitor_preauthorizations` | `(unit_id, valid_date, status)` | Validar preautorizaciones `PENDING` vigentes del día al registrar un ingreso |
 | `idx_correspondence_unit_status` | `correspondence` | `(unit_id, status)` | `GET /api/v1/correspondence?unitId=`: consultar paquetes `PENDING_PICKUP` de una unidad |
 | `idx_visit_access_zones_zone_id` | `visit_access_zones` | `(zone_id)` | FK interna: auditar qué visitantes ingresaron a una zona específica (ej. zona comercial o torre) |
+
+---
+
+## 4. Verificación del estándar de nombrado y modelado (D2)
+
+Verificación sobre el **100 % de las 6 tablas** (`visits`, `visitor_vehicles`, `visitor_preauthorizations`, `access_zones`, `visit_access_zones`, `correspondence`) contra las reglas oficiales de `06-data/modeling-conventions.md`:
+
+| # | Regla del equipo (`06-data/modeling-conventions.md`) | Cumple en mis 6 tablas | Corrección realizada |
+|---|---|---|---|
+| **R1** | Tablas en plural, minúsculas y `snake_case`, sin prefijos (`tbl_`) ni acentos | Sí | Se mantuvo `correspondence` por ser sustantivo colectivo incontable en inglés y coincidir exactamente con `06-data/models.md` y `service-catalog.md`; el resto van en plural (`visits`, `visitor_vehicles`, `visitor_preauthorizations`, `access_zones`, `visit_access_zones`). |
+| **R2** | Columnas en minúsculas y `snake_case`, sin abreviaturas opacas; booleanos claros | Sí | Se reemplazó `tracking_or_courier` del borrador inicial por `courier_name` y `description`, y se usó `requires_escort` (`BOOLEAN`) en `access_zones`. |
+| **R3** | FK nombradas `<entidad_singular>_id` y restricción `fk_<tabla>_<referenciada>` con `ON DELETE`; prohibidas FK entre servicios | Sí | Todas las FK internas (`fk_visits_visitor_preauthorizations`, `fk_visitor_vehicles_visits`, `fk_visit_access_zones_visits`, `fk_visit_access_zones_access_zones`) tienen nombre explícito y acción `ON DELETE`. Ninguna FK apunta a otro microservicio. |
+| **R4** | PK `id CHAR(36)` (`UUID`) en entidades propias; PK compuesta en tablas intermedias N:M | Sí | Se cambió `VARCHAR(36)` del borrador inicial a `CHAR(36)` en todas las PK/FK y se definió PK compuesta `(visit_id, zone_id)` en `visit_access_zones`. |
+| **R5** | Fechas y horas en UTC con `TIMESTAMP` (o `DATE` cuando aplica) y sufijo `_at` / `_date`; nunca `VARCHAR` | Sí | Se estandarizaron `entry_at`, `exit_at`, `granted_at`, `received_at`, `delivered_at`, `created_at`, `updated_at`, `deleted_at` (`TIMESTAMP`) y `valid_date` (`DATE`). |
+| **R6** | Auditoría (`created_at`, `updated_at`, `created_by`, `updated_by`) y borrado lógico (`deleted_at`) en el 100 % de tablas | Sí | Se agregaron `created_by` y `updated_by` (faltantes en el borrador inicial) en las 6 tablas del servicio. |
+| **R7** | Índices nombrados `idx_<tabla>_<columna(s)>` sobre todas las FK internas y filtros frecuentes | Sí | Se renombraron índices abreviados (`idx_corr_status` → `idx_correspondence_unit_status`) y se documentaron 7 índices justificados. |
+| **R8** | Restricciones `uq_<tabla>_<columna(s)>` y `chk_<tabla>_<regla>` con nombre explícito | Sí | Se nombraron todas las `UNIQUE` (`uq_visitor_vehicles_visit_id`, `uq_access_zones_zone_code`) y todas las `CHECK` (`chk_visits_*`, `chk_correspondence_*`, etc.). |
+| **R9** | Referencias a otros servicios como `<entidad>_id CHAR(36)` sin FK SQL, documentando dueño y mecanismo | Sí | `unit_id` (`03-units-service`), `logged_by` (`02-auth-service`), `authorized_by` y `delivered_to` (`04-people-service`) documentadas sin FK y sincronizadas por REST/RabbitMQ. |
+
+---
+
+## 5. Selección del motor de base de datos (D3)
+
+- **Motor y versión seleccionados:** **MySQL 8.0** (motor de almacenamiento `InnoDB`, juego de caracteres `utf8mb4`, colación `utf8mb4_unicode_ci`), coherente con `ADR-004` (`05-architecture`) y la guía oficial en `06-data/models.md`.
+- **Condiciones concretas de `09-access-control-service` que lo justifican:**
+  1. **Transacciones ACID multi-tabla:** el registro de ingreso en portería crea atómicamente una fila en `visits`, opcionalmente una en `visitor_vehicles`, las filas de zonas autorizadas en `visit_access_zones` y actualiza `visitor_preauthorizations.status = 'USED'` en una sola transacción todo-o-nada.
+  2. **Integridad declarativa sobre reglas críticas de seguridad (`BR-13`, `BR-14`):** MySQL 8.0 aplica nativamente restricciones `CHECK` (validación de estados, `exit_at >= entry_at`, `delivered_at >= received_at`), `UNIQUE` (relación 1:1 de vehículo por visita y códigos de zona únicos) y llaves foráneas internas con acciones `ON DELETE`.
+  3. **Patrón de consultas estructuradas e indexadas en consola táctil:** las consultas frecuentes filtran por `(status, entry_at)`, `(unit_id, status)` y `plate_number`, donde los índices B-Tree de `InnoDB` garantizan respuestas en milisegundos para la operación en portería.
+  4. **Homogeneidad operativa del equipo (`resi-complex`):** los 9 microservicios con persistencia comparten MySQL 8.0 + Flyway + Spring Data JPA, reduciendo complejidad de operación, respaldo y monitoreo.
+- **Alternativa descartada y razón:** **MongoDB (base documental)** — se descartó porque el dominio de control de acceso tiene un esquema altamente estructurado con relaciones explícitas (1:1 con vehículos, 1:N con preautorizaciones y N:M con zonas de acceso) e invariantes relacionales estrictas que en un motor documental exigirían duplicar validaciones en la aplicación y complicarían la auditoría transaccional.
