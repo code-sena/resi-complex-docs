@@ -22,6 +22,7 @@
 
 | Usuario de GitHub | Servicio(s) a cargo | Tablas a cargo | Motor | Rama | Solicitud de integración |
 |---|---|---|---|---|---|
+| `@julianlp-hub` | `09-access-control-service` | `visits`, `visitor_vehicles`, `visitor_preauthorizations`, `access_zones`, `visit_access_zones`, `correspondence` | MySQL 8.0 | `g1/09-access-control-service-julianlp-hub` | Pendiente de abrir PR |
 
 ## 3. Archivos compartidos
 
