@@ -1,0 +1,3 @@
+# Secretos locales (nunca versionar)
+.env
+.env.local
