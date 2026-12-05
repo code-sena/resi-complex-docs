@@ -115,3 +115,17 @@ CREATE INDEX idx_corr_unit ON correspondence (unit_id);
 1. **State Machine Integrity:** A visit cannot be marked `COMPLETED` without setting `exit_time`. A package cannot transition to `DELIVERED` without setting `delivered_at`.
 2. **Compound Indexing for Fast Portería Search:** Indexing `status` and `destination_unit_id` ensures instantaneous UI responses when guards search by apartment or plate on touch screens.
 3. **Database per Service:** No foreign key constraints tie `visits` or `correspondence` to `units_db` directly; integration is logical by UUID.
+
+---
+
+## Schema migration
+
+- **Herramienta:** scripts SQL versionados ejecutados automáticamente por el contenedor MySQL 8.0 (`/docker-entrypoint-initdb.d`) al inicializar un volumen limpio, 100 % compatibles con **Flyway** (`SPRING_FLYWAY_ENABLED=true`).
+- **Ubicación:** `09-microservices/services/09-access-control-service/db/migrations/`
+- **Convención de nombres:** `V<n>__<descripcion_en_snake_case>.sql`:
+  - `V1__create_schema.sql`: esquema `access_control_db` y las 6 tablas propias con PK y auditoría.
+  - `V2__constraints_indexes.sql`: FK internas, `UNIQUE`, `CHECK`, índices, vistas (`v_active_visits`, `v_pending_correspondence`) y trigger `trg_visits_before_update`.
+  - `V3__security_roles.sql`: roles de mínimo privilegio (`access_control_app`, `access_control_readonly`) con `GRANT` y `REVOKE`.
+  - `V4__seed.sql`: datos de prueba ficticios (≥ 5 filas por tabla principal y filas en `visit_access_zones`).
+- **Regla de inmutabilidad:** una migración ya aplicada en un ambiente compartido **nunca se edita**; cualquier ajuste posterior se crea como una nueva migración incremental (`V5__...sql`).
+- **Estrategia de reversión:** en entorno local, `docker compose down -v` seguido de `docker compose up -d` reconstruye el esquema limpio desde cero; en ambientes con datos, se genera una migración compensatoria nueva previa copia de seguridad con `mysqldump --single-transaction` y verificación de restauración.
