@@ -10,7 +10,7 @@
 | Usuario de GitHub del autor (el mismo de los commits) | `AlexandraVargass` |
 | Rama de entrega | `g2/units-service-AlexandraVargass` |
 | Rama de integración destino | `dev` |
-| Enlace a la solicitud de cambio (pull request) | Pendiente vincular número al abrir PR desde `g2/units-service-AlexandraVargass` hacia `dev` |
+| Enlace a la solicitud de cambio (pull request) | https://github.com/code-sena/resi-complex-docs/pull/31 (`#31`) |
 | Motor de base de datos y versión | MySQL 8.0 (`mysql:8.0`, `InnoDB`, `utf8mb4_unicode_ci`) |
 
 ## 2. Tabla de propiedad
