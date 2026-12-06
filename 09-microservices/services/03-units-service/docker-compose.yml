@@ -1,0 +1,28 @@
+services:
+  units-service-db:
+    image: mysql:8.0
+    container_name: units-service-db
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    ports:
+      - "${DB_PORT:-3313}:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+00:00
+    volumes:
+      # Los scripts en /docker-entrypoint-initdb.d se ejecutan en orden alfabetico SOLO con volumen vacio.
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+      - ./db/tests:/tests:ro
+      - units-service-datos:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  units-service-datos:
