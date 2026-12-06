@@ -157,10 +157,12 @@ CREATE TABLE refresh_tokens (
 
 ---
 
-## Service: `units-service`
+## Servicio: 03-units-service (`units-service`)
 
+**Responsable:** `@AlexandraVargass`  
 **Database:** `units_db`  
-**DB Engine:** MySQL 8 — Relational integrity for physical units and strict 1:1 commercial establishment extension (`FR02`–`FR04`).
+**DB Engine:** MySQL 8.0 (`InnoDB`, `utf8mb4_unicode_ci`) — Relational integrity for physical units and strict 1:1 commercial establishment extension (`FR02`–`FR04`).  
+**Modelo detallado G1:** [03-units-service/data-model.md](../09-microservices/services/03-units-service/data-model.md) · [normalization.md](../09-microservices/services/03-units-service/normalization.md) · [data-security.md](../09-microservices/services/03-units-service/data-security.md)
 
 ### Table: `units`
 
@@ -226,10 +228,12 @@ CREATE TABLE commercial_establishments (
 
 ---
 
-## Service: `people-service`
+## Servicio: 04-people-service (`people-service`)
 
+**Responsable:** `@AlexandraVargass`  
 **Database:** `people_db`  
-**DB Engine:** MySQL 8 — Relational ownership of `person` profiles and their `unit_occupancies` lifecycle (`FR21`).
+**DB Engine:** MySQL 8.0 (`InnoDB`, `utf8mb4_unicode_ci`) — Relational ownership of `persons`, `person_phones` (1FN), and `unit_occupancies` lifecycle (`FR21`).  
+**Modelo detallado G1:** [03-units-service/data-model.md](../09-microservices/services/03-units-service/data-model.md) · [04-people-service/data-model.md](../09-microservices/services/04-people-service/data-model.md)
 
 ### Table: `person`
 
