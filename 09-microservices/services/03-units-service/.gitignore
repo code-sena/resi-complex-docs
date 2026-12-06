@@ -1,0 +1,4 @@
+# Variables de entorno reales con credenciales locales (NUNCA versionar)
+.env
+.env.*
+!.env.example
