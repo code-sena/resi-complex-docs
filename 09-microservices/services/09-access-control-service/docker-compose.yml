@@ -1,0 +1,28 @@
+services:
+  access-control-db:
+    image: mysql:8.0.40
+    container_name: access-control-db
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    ports:
+      - "${DB_PORT:-3307}:3306"
+    volumes:
+      # Las migraciones se ejecutan en orden alfabetico SOLO cuando el volumen esta vacio.
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+      - ./db/tests:/tests:ro
+      - access-control-datos:/var/lib/mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+00:00
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  access-control-datos:
