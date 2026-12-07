@@ -1015,3 +1015,11 @@ erDiagram
 - Patterns (`Outbox`, `CQRS`) → `05-architecture/pattern-guide.md`
 - OpenAPI contracts → `07-api/contracts/openapi/`
 - Per-service microservice folders → `09-microservices/services/`
+
+---
+
+## Servicio: 09-access-control-service
+
+**Responsable:** `@julianlp-hub` · **Motor:** MySQL 8.0 (`access_control_db`, InnoDB, `utf8mb4_unicode_ci`) · **Modelo completo:** [data-model.md](../09-microservices/services/09-access-control-service/data-model.md) · **Normalización:** [normalization.md](../09-microservices/services/09-access-control-service/normalization.md)
+
+**Tablas propias (6):** `visits`, `visitor_vehicles`, `visitor_preauthorizations`, `access_zones`, `visit_access_zones`, `correspondence`.
