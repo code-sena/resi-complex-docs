@@ -1,0 +1,4 @@
+# Excluir secretos locales y archivos temporales de este servicio
+.env
+*.tmp
+*.bak
