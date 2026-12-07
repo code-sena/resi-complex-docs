@@ -68,6 +68,12 @@ read query on soft-deletable tables filters `WHERE deleted_at IS NULL` (backed b
 
 ---
 
+## Servicio: 02-auth-service
+
+**Responsable:** `@Trujillo7915` · **Motor:** MySQL 8.0 (`iam_db`, `InnoDB`, `utf8mb4_unicode_ci`) · **Modelo completo (Guía 1):** [data-model.md](../09-microservices/services/02-auth-service/data-model.md) · **Normalización:** [normalization.md](../09-microservices/services/02-auth-service/normalization.md) · **Seguridad:** [data-security.md](../09-microservices/services/02-auth-service/data-security.md)
+
+**Tablas (7):** `users`, `roles`, `permissions`, `user_roles`, `role_permissions`, `refresh_tokens`, `outbox`.
+
 ## Service: `iam-service`
 
 **Database:** `iam_db`  
